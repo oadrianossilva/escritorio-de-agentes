@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Escritório de Agentes</title>
+<style>
+/* Layout idea: full-bleed isometric office; HUD panels sit in the empty corners of the floor diamond.
+   Single dark theme by choice (night office). */
+:root{
+  --bg:#07080f; --panel:rgba(12,14,26,.88); --panel2:#14172b; --line:#2a2e48;
+  --txt:#d5d9f0; --dim:#7b81a8; --accent:#7c6cf0; --good:#4ade80; --warn:#fbbf24; --bad:#ff5c6c;
+  --mono:'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace; --px:'Press Start 2P',var(--mono);
+  color-scheme:dark;
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--txt);font-family:var(--mono);font-size:12px}
+button{font:inherit;color:inherit}
+#stage{position:relative;height:100%;overflow:hidden;background:radial-gradient(ellipse at 50% 46%,#141830 0%,#0a0c18 55%,#05060b 100%);touch-action:none;cursor:grab}
+#stage.drag{cursor:grabbing}
+#world{position:absolute;left:0;top:0;width:960px;height:580px;transform-origin:0 0;will-change:transform}
+#cv{display:block;width:960px;height:580px}
+#labels{position:absolute;inset:0;pointer-events:none}
+.lbl{position:absolute;white-space:nowrap;font-family:var(--px);font-size:7px;letter-spacing:.6px;transform-origin:0 50%;text-shadow:0 1px 0 rgba(0,0,0,.35)}
+.lbl.r{transform:skewY(26.565deg) translateY(-50%)}
+.lbl.l{transform:skewY(-26.565deg) translateY(-50%)}
+
+.panel{position:absolute;background:var(--panel);border:1px solid var(--line);border-radius:8px;backdrop-filter:blur(6px);padding:9px 11px}
+.panel h3{margin:0 0 7px;font-size:9px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);display:flex;align-items:center;justify-content:space-between;gap:8px}
+.badge{background:#2a2e48;color:var(--txt);border-radius:4px;padding:1px 6px;font-size:9px;letter-spacing:0}
+.badge.hot{background:#4b1d28;color:#ff9aa6}
+
+#feed{left:14px;top:14px;width:300px}
+#feedList{list-style:none;margin:0;padding:0;height:92px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:3px;font-size:10px;line-height:1.35}
+#feedList li{display:flex;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#aab0d0}
+#feedList time{color:#555b80;flex:none}
+#feedList b{flex:none;font-weight:600}
+#feedList span{overflow:hidden;text-overflow:ellipsis}
+#feedList li.bad span{color:#ff9aa6}
+#feedList li.good span{color:#8be9ad}
+
+#metrics{right:14px;top:14px;width:250px}
+#metrics .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
+#metrics .m b{display:block;font-size:19px;line-height:1.1;font-weight:700;font-variant-numeric:tabular-nums}
+#metrics .m b.o{color:#ffb454}
+#metrics .m small{display:block;margin-top:2px;font-size:8px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+
+#leftcol{position:absolute;left:14px;bottom:14px;width:300px;display:flex;flex-direction:column;gap:8px}
+#leftcol .panel{position:static}
+.row{display:flex;align-items:center;gap:8px;padding:5px 0;border-top:1px solid #1d2036}
+.row:first-of-type{border-top:0}
+.av{flex:none;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:9px;font-weight:700;color:#10121e}
+.row .t{flex:1;min-width:0}
+.row .t div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .t div:first-child{font-size:10px;color:var(--txt)}
+.row .t div:last-child{font-size:9px;color:var(--dim)}
+.row .t.open{cursor:pointer;border-radius:4px}
+.row .t.open:hover .clamp{color:#fff;text-decoration:underline;text-decoration-color:#4a5080}
+.row .t.open:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.row .t div.clamp{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.35}
+.row .t div.full{white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.45;color:var(--txt)}
+.full.box{white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.45;color:var(--txt);background:#12152a;border:1px solid #262a48;border-radius:6px;padding:8px 10px;margin:0 0 10px;max-height:40vh;overflow:auto}
+.full.box.mono{font-family:"JetBrains Mono",monospace;font-size:11px}
+.lbl2{font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:0 0 4px}
+.btn{background:#1d2140;border:1px solid #343a63;border-radius:5px;padding:4px 8px;font-size:9px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;color:#cfc8ff}
+.btn:hover{background:#262b52}
+.btn:focus-visible,.bar button:focus-visible,.x:focus-visible,.chip:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn.ok{color:#8be9ad}.btn.no{color:#ff9aa6}
+.more{font-size:9px;color:var(--dim);padding-top:4px}
+.empty{font-size:10px;color:#555b80;padding:2px 0}
+
+.bar{position:absolute;right:48px;bottom:44px;display:flex;gap:2px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:3px}
+.bar button{background:transparent;border:0;border-radius:6px;padding:5px 9px;font-size:9px;cursor:pointer;color:#b8bddb;white-space:nowrap}
+.bar button:hover{background:#1c2040;color:#fff}
+.bar button.pri{background:var(--accent);color:#fff;font-weight:700}
+.bar button.pri:hover{background:#9487ff}
+.bar .n{margin-left:5px;background:#2a2e48;border-radius:4px;padding:0 5px;font-size:9px}
+#mode{position:absolute;right:14px;bottom:18px;font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);display:flex;align-items:center;gap:6px}
+#mode i{width:7px;height:7px;border-radius:50%;background:var(--warn);display:inline-block}
+#mode.live i{background:var(--good);box-shadow:0 0 8px var(--good)}
+#zoom{position:absolute;right:14px;bottom:44px;display:flex;flex-direction:column;gap:4px}
+#zoom button{width:26px;height:26px;border-radius:6px;background:var(--panel);border:1px solid var(--line);cursor:pointer;font-size:14px;line-height:1;color:#b8bddb}
+#zoom button:hover{background:#1c2040}
+
+#tip{position:absolute;pointer-events:none;background:#0d1020;border:1px solid #343a63;border-radius:7px;padding:7px 9px;font-size:10px;line-height:1.45;min-width:150px;max-width:230px;display:none;z-index:5}
+#tip b{font-size:11px}
+#tip .d{color:var(--dim)}
+.dot{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:5px;vertical-align:1px}
+
+.modal{position:absolute;inset:0;background:rgba(3,4,10,.62);display:grid;place-items:center;z-index:10;padding:14px}
+.modal[hidden]{display:none}
+.sheet{background:#0e1122;border:1px solid #343a63;border-radius:12px;width:min(560px,100%);max-height:calc(100% - 10px);display:flex;flex-direction:column}
+.sheet header{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid var(--line)}
+.sheet h2{margin:0;font-size:12px;letter-spacing:.1em;text-transform:uppercase;font-weight:700}
+.x{background:transparent;border:0;cursor:pointer;font-size:18px;line-height:1;color:var(--dim);border-radius:5px;padding:2px 7px}
+.x:hover{color:#fff;background:#1c2040}
+.sheet .body{padding:14px;overflow:auto;display:flex;flex-direction:column;gap:12px}
+.sheet label{display:flex;flex-direction:column;gap:5px;font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+.sheet select,.sheet textarea,.sheet input{background:#0a0c18;border:1px solid #343a63;border-radius:6px;color:var(--txt);font:inherit;font-size:12px;padding:8px;width:100%;text-transform:none;letter-spacing:0}
+.sheet textarea{min-height:76px;resize:vertical}
+.acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.go{background:var(--accent);color:#fff;border:0;border-radius:7px;padding:8px 14px;font-weight:700;cursor:pointer;font-size:11px}
+.go:hover{background:#9487ff}
+.ghost{background:#1a1e3a;border:1px solid #343a63;border-radius:7px;padding:8px 14px;cursor:pointer;font-size:11px}
+.ghost:hover{background:#242952}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{background:#171b34;border:1px solid #343a63;border-radius:999px;padding:4px 10px;font-size:10px;cursor:pointer}
+.chip:hover{background:#222750}
+pre{margin:0;max-height:220px;background:#080a14;border:1px solid #2a2e48;border-radius:8px;padding:10px;font-size:10px;line-height:1.5;overflow:auto;white-space:pre;color:#b9c0e6}
+.sheet p{margin:0;line-height:1.55;color:#b4b9d8}
+.sheet code{background:#1a1e3a;border-radius:4px;padding:1px 5px;font-size:11px}
+.tree{display:flex;flex-direction:column;gap:10px}
+.tree .dp{border:1px solid #232744;border-radius:8px;padding:8px 10px}
+.tree .dp h4{margin:0 0 6px;font-size:10px;letter-spacing:.1em;text-transform:uppercase;display:flex;justify-content:space-between}
+.tree .mem{display:flex;gap:5px;flex-wrap:wrap}
+.tree .mem button{background:#151932;border:1px solid #2c3157;border-radius:5px;padding:3px 7px;font-size:10px;cursor:pointer}
+.tree .mem button:hover{background:#20254a}
+table{border-collapse:collapse;width:100%;font-size:11px}
+td,th{padding:6px 4px;border-top:1px solid #1d2036;text-align:left}
+th{font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);border-top:0}
+.bar2{height:6px;border-radius:3px;background:#1c2040;overflow:hidden}.bar2 i{display:block;height:100%}
+.toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:#162a1f;border:1px solid #2b5a3d;color:#8be9ad;border-radius:8px;padding:7px 12px;font-size:10px;z-index:12}
+
+@media (max-width:1100px){#leftcol{bottom:62px}}
+@media (max-width:900px){
+  #feed{width:230px}#metrics{width:190px}#leftcol{width:230px}
+  #metrics .m b{font-size:15px}
+}
+@media (max-width:640px){
+  #feed,#leftcol{display:none!important}
+  #metrics{width:160px;padding:7px 9px}
+  #mode{display:none}
+}
+
+.rt{border:1px solid #262a48;border-radius:8px;margin:0 0 8px;background:#12152a;overflow:hidden}
+.rt.off{opacity:.62}
+.rth{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;padding:9px 10px;cursor:pointer;color:var(--txt);text-align:left;font:inherit}
+.rth:hover{background:#171b34}.rth:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.rtt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.rtt b{font-size:12px}.rtt span{font-size:10px;color:var(--dim)}
+.rts{display:flex;flex-direction:column;align-items:flex-end;gap:3px;font-size:10px;white-space:nowrap}
+.chipst{display:inline-flex;align-items:center;gap:5px;border:1px solid;border-radius:999px;padding:1px 7px;font-size:9px;font-weight:600;letter-spacing:.04em}
+.chipst i{width:6px;height:6px;border-radius:50%}
+.rtb{padding:2px 12px 10px 44px;font-size:11px;line-height:1.45}.rtb p{margin:6px 0}
+.rtr{display:flex;gap:8px;padding:5px 0;border-top:1px solid #1d2036}.rtr time{color:var(--dim);white-space:nowrap;min-width:92px}.rtr em{display:block;color:#fbbf24;font-style:normal}
+.d{color:var(--dim)}
+.rtmore{margin-top:4px;width:100%}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="world"><canvas id="cv" width="960" height="580"></canvas><div id="labels"></div></div>
+
+  <aside class="panel" id="feed"><h3>Atividade <span class="badge" id="feedMode">demo</span></h3><ul id="feedList"></ul></aside>
+
+  <aside class="panel" id="metrics"><h3>Métricas</h3>
+    <div class="grid">
+      <div class="m"><b id="mActive">0/55</b><small>Agentes ativos</small></div>
+      <div class="m"><b id="mWork">0</b><small>Em andamento</small></div>
+      <div class="m"><b id="mChief">0</b><small>Na mesa do chefe</small></div>
+      <div class="m"><b class="o" id="mDoubts">0</b><small>Dúvidas</small></div>
+      <div class="m"><b id="mDone">0</b><small>Concluídas hoje</small></div>
+      <div class="m"><b id="mMeet">0</b><small>Reuniões</small></div>
+    </div>
+  </aside>
+
+  <div id="leftcol">
+    <aside class="panel" id="doubts"><h3>Dúvidas da equipe <span class="badge hot" id="dCount">0</span></h3><div id="dList"></div></aside>
+    <aside class="panel" id="chiefdesk"><h3>Mesa do chefe <span class="badge" id="cCount">0</span></h3><div id="cList"></div></aside>
+  </div>
+
+  <nav class="bar" aria-label="Ações">
+    <button id="bOrg" type="button">Organograma</button>
+    <button id="bEng" type="button">Motores</button>
+    <button id="bSnd" type="button">Som ligado</button>
+  </nav>
+  <div id="zoom"><button id="zIn" type="button" aria-label="Aproximar">+</button><button id="zOut" type="button" aria-label="Afastar">−</button><button id="zFit" type="button" aria-label="Ajustar à tela">⌂</button></div>
+  <div id="mode"><i></i><span id="modeTxt">Demonstração</span></div>
+  <div id="tip"></div>
+  <div class="modal" id="modal" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="mTitle"><header><h2 id="mTitle"></h2><button class="x" id="mClose" type="button" aria-label="Fechar">×</button></header><div class="body" id="mBody"></div></div></div>
+</div>
+<script src="time.js"></script>
+<script src="scene.js"></script>
+<script src="sim.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>

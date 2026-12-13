@@ -1,0 +1,5 @@
+escritorio/time.js
+escritorio/rotinas.json
+*.log
+.DS_Store
+*.antes-do-escritorio
